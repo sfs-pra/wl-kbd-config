@@ -1,0 +1,17 @@
+#!/bin/sh
+# river: a "riverctl keyboard-layout" line at the end of the init script, run now as well.
+. "$WL_KBD_APPLY_LIB" || exit 1
+f=${XDG_CONFIG_HOME:-$HOME/.config}/river/init
+if [ ! -e "$f" ]; then
+    echo "river: $f not found" >&2
+    exit 1
+fi
+wlkbd_backup "$f"
+wlkbd_replace_block "$f" "#" <<END || exit 1
+riverctl keyboard-layout -options "$XKB_DEFAULT_OPTIONS" "$XKB_DEFAULT_LAYOUT"
+END
+if riverctl keyboard-layout -options "$XKB_DEFAULT_OPTIONS" "$XKB_DEFAULT_LAYOUT" 2>/dev/null; then
+    echo "river: saved to $f and applied"
+else
+    echo "river: saved to $f, applies at the next river start"
+fi

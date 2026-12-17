@@ -1,0 +1,63 @@
+#!/bin/sh
+# wl-kbd-apply [WM | --detect]
+#
+# Applies the keyboard settings from ~/.config/wl-kbd/keyboard.env to the
+# running window manager (or to WM given as argument): saves them into the WM
+# config and applies them right away when the WM allows it.
+#
+# Each WM has a handler script, looked up first in ~/.config/wl-kbd/apply.d/WM,
+# then in @APPLY_DIR@/apply.d/WM. To support another WM, or to change how a
+# shipped one is handled, put an executable named after the WM into
+# ~/.config/wl-kbd/apply.d/. It receives XKB_DEFAULT_LAYOUT and
+# XKB_DEFAULT_OPTIONS in the environment; its stdout is shown as the result,
+# a non-zero exit status and stderr as an error.
+
+set -u
+
+conf=${XDG_CONFIG_HOME:-$HOME/.config}/wl-kbd
+sysdir=${WL_KBD_APPLY_DIR:-@APPLY_DIR@}
+
+detect() {
+    if [ -n "${LABWC_PID:-}" ]; then echo labwc
+    elif [ -n "${SWAYSOCK:-}" ]; then echo sway
+    elif [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then echo hyprland
+    elif [ -n "${NIRI_SOCKET:-}" ]; then echo niri
+    elif [ -n "${WAYFIRE_SOCKET:-}" ]; then echo wayfire
+    else printf '%s\n' "${XDG_CURRENT_DESKTOP:-unknown}" | cut -d: -f1 | tr '[:upper:]' '[:lower:]'
+    fi
+}
+
+case ${1:-} in
+--detect) detect; exit 0 ;;
+-h|--help) sed -n '2,13s/^# \{0,1\}//p' "$0"; exit 0 ;;
+esac
+
+wm=${1:-$(detect)}
+case $wm in
+''|*/*|.*) echo "wl-kbd-apply: bad WM name '$wm'" >&2; exit 1 ;;
+esac
+
+env_file=$conf/keyboard.env
+[ -r "$env_file" ] || { echo "wl-kbd-apply: $env_file not found" >&2; exit 1; }
+XKB_DEFAULT_LAYOUT= XKB_DEFAULT_OPTIONS=
+while IFS='=' read -r key value; do
+    case $key in
+    XKB_DEFAULT_LAYOUT|XKB_DEFAULT_OPTIONS) eval "$key=\$value" ;;
+    esac
+done < "$env_file"
+
+# The values go into WM configs and commands: allow only XKB name characters.
+case $XKB_DEFAULT_LAYOUT$XKB_DEFAULT_OPTIONS in
+*[!A-Za-z0-9_,:+.\(\)-]*)
+    echo "wl-kbd-apply: unexpected characters in $env_file" >&2; exit 1 ;;
+esac
+[ -n "$XKB_DEFAULT_LAYOUT" ] || { echo "wl-kbd-apply: XKB_DEFAULT_LAYOUT is empty in $env_file" >&2; exit 1; }
+export XKB_DEFAULT_LAYOUT XKB_DEFAULT_OPTIONS
+export WL_KBD_APPLY_LIB="${WL_KBD_APPLY_LIB:-$sysdir/apply-lib.sh}"
+
+for handler in "$conf/apply.d/$wm" "$sysdir/apply.d/$wm"; do
+    [ -x "$handler" ] && exec "$handler"
+done
+
+echo "wl-kbd-apply: no handler for '$wm'. Create an executable $conf/apply.d/$wm (examples: $sysdir/apply.d)." >&2
+exit 2

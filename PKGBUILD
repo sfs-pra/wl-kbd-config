@@ -9,7 +9,7 @@ arch=('x86_64')
 url='https://github.com/sfs-pra/wl-kbd-config'
 license=('MIT')
 depends=('gtk3' 'libxkbcommon' 'wl-kbd-assets')
-makedepends=('git' 'gettext' 'meson' 'ninja' 'pkgconf' 'vala' 'dbus')
+makedepends=('git' 'gettext' 'meson' 'ninja' 'pkgconf' 'vala')
 optdepends=('librsvg: SVG flag icons in settings UI')
 provides=('wl-kbd-config')
 conflicts=('wl-kbd-config')
@@ -30,44 +30,6 @@ pkgver() {
 
 build() {
   cd "$srcdir/${_upstream_name}"
-  cp src/settings_state_snapshot.vala tests/
-  cp src/wm_config_modifier.vala tests/
-  cp src/wm_config_backup.vala tests/
-  cp src/wm_detector.vala tests/
-  cp src/flag_utils.vala tests/
-  cat > tests/meson.build << 'MESONEOF'
-test_deps = [
-  dependency('glib-2.0'),
-  dependency('gio-2.0'),
-]
-
-test_exe = executable('test_config_modifier',
-  'test_config_modifier.vala',
-  'wm_config_modifier.vala',
-  'wm_config_backup.vala',
-  'wm_detector.vala',
-  'flag_utils.vala',
-  dependencies: test_deps,
-  vala_args: ['--define=UNIT_TEST'],
-  c_args: ['-DGETTEXT_PACKAGE="wl-kbd-config"']
-)
-
-test('config-modifier', test_exe,
-  workdir: meson.current_source_dir()
-)
-
-snapshot_test = executable('test_settings_snapshot',
-  'test_settings_snapshot.vala',
-  'settings_state_snapshot.vala',
-  dependencies: test_deps,
-  vala_args: ['--define=UNIT_TEST'],
-  c_args: ['-DGETTEXT_PACKAGE="wl-kbd-config"']
-)
-
-test('settings-snapshot', snapshot_test,
-  workdir: meson.current_source_dir()
-)
-MESONEOF
   meson setup build --prefix=/usr --buildtype=release --wrap-mode=nodownload -Dtests=true
   meson compile -C build
 }

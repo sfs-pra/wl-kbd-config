@@ -1,0 +1,14 @@
+#!/bin/sh
+# labwc reads XKB_DEFAULT_* from ~/.config/labwc/environment; "labwc -r" re-reads it.
+. "$WL_KBD_APPLY_LIB" || exit 1
+f=${XDG_CONFIG_HOME:-$HOME/.config}/labwc/environment
+mkdir -p "${f%/*}" && touch "$f" || exit 1
+[ -s "$f" ] && wlkbd_backup "$f"
+wlkbd_set_env "$f" XKB_DEFAULT_LAYOUT "$XKB_DEFAULT_LAYOUT" &&
+    wlkbd_set_env "$f" XKB_DEFAULT_OPTIONS "$XKB_DEFAULT_OPTIONS" || exit 1
+if [ -n "${LABWC_PID:-}" ]; then
+    labwc -r || exit 1
+    echo "labwc: saved to $f and reloaded"
+else
+    echo "labwc: saved to $f, applies at the next labwc start"
+fi

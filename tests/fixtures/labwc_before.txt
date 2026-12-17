@@ -1,3 +1,0 @@
-#!/bin/bash
-waybar &
-wl-paste --watch cliphist store &

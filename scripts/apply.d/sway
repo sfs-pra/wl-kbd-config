@@ -1,0 +1,23 @@
+#!/bin/sh
+# sway: an "input type:keyboard" block at the end of the config, swaymsg for the running sway.
+. "$WL_KBD_APPLY_LIB" || exit 1
+f=${XDG_CONFIG_HOME:-$HOME/.config}/sway/config
+if [ -e "$f" ]; then
+    wlkbd_backup "$f"
+else
+    # Without a user config sway uses /etc/sway/config: start from it so nothing else changes
+    mkdir -p "${f%/*}" && cp /etc/sway/config "$f" || exit 1
+fi
+wlkbd_replace_block "$f" "#" <<END || exit 1
+input type:keyboard {
+    xkb_layout "$XKB_DEFAULT_LAYOUT"
+    xkb_options "$XKB_DEFAULT_OPTIONS"
+}
+END
+if [ -n "${SWAYSOCK:-}" ]; then
+    swaymsg -q "input type:keyboard xkb_layout \"$XKB_DEFAULT_LAYOUT\"" &&
+        swaymsg -q "input type:keyboard xkb_options \"$XKB_DEFAULT_OPTIONS\"" || exit 1
+    echo "sway: saved to $f and applied"
+else
+    echo "sway: saved to $f, applies at the next sway start"
+fi

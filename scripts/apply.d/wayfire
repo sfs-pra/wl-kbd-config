@@ -1,0 +1,13 @@
+#!/bin/sh
+# wayfire: xkb_layout / xkb_options in [input] of wayfire.ini. Wayfire picks the
+# change up itself when config auto-reload is on (core/auto_reload in newer versions).
+. "$WL_KBD_APPLY_LIB" || exit 1
+f=${WAYFIRE_CONFIG_FILE:-${XDG_CONFIG_HOME:-$HOME/.config}/wayfire.ini}
+if [ ! -e "$f" ]; then
+    echo "wayfire: $f not found" >&2
+    exit 1
+fi
+wlkbd_backup "$f"
+wlkbd_set_ini "$f" input xkb_layout "$XKB_DEFAULT_LAYOUT" &&
+    wlkbd_set_ini "$f" input xkb_options "$XKB_DEFAULT_OPTIONS" || exit 1
+echo "wayfire: saved to $f (applied now if config auto-reload is on, else at the next start)"

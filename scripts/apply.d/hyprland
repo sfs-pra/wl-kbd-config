@@ -1,0 +1,25 @@
+#!/bin/sh
+# Hyprland: an "input" block at the end of hyprland.conf, hyprctl for the running instance.
+# shortcut: the Lua config (hyprland.lua) is not handled; override this script for it.
+. "$WL_KBD_APPLY_LIB" || exit 1
+f=${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hyprland.conf
+if [ ! -e "$f" ]; then
+    echo "hyprland: $f not found (start Hyprland once to create it)" >&2
+    exit 1
+fi
+wlkbd_backup "$f"
+wlkbd_replace_block "$f" "#" <<END || exit 1
+input {
+    kb_layout = $XKB_DEFAULT_LAYOUT
+    kb_options = $XKB_DEFAULT_OPTIONS
+}
+END
+if [ -n "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then
+    for kv in "kb_layout $XKB_DEFAULT_LAYOUT" "kb_options $XKB_DEFAULT_OPTIONS"; do
+        out=$(hyprctl keyword "input:${kv%% *}" "${kv#* }") || exit 1
+        [ "$out" = ok ] || { echo "hyprland: $out" >&2; exit 1; }
+    done
+    echo "hyprland: saved to $f and applied"
+else
+    echo "hyprland: saved to $f, applies at the next Hyprland start"
+fi

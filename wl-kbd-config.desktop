@@ -1,13 +1,19 @@
 [Desktop Entry]
 Type=Application
-Name=wl-kbd-config
-Name[ru]=wl-kbd-config
-Name[de]=wl-kbd-config
-Name[fr]=wl-kbd-config
-Name[es]=wl-kbd-config
-Name[zh]=wl-kbd-config
-Comment=Keyboard layout configuration for Wayland WMs
-Comment[ru]=Настройка раскладки клавиатуры для Wayland WM
+Name=Keyboard Layout
+Name[ru]=Раскладка клавиатуры
+Name[de]=Tastaturbelegung
+Name[fr]=Disposition du clavier
+Name[es]=Distribución del teclado
+Name[zh]=键盘布局
+Comment=Set keyboard layouts and the layout switch shortcut
+Comment[ru]=Настройка раскладок клавиатуры и сочетания для их переключения
+Comment[de]=Tastaturbelegungen und das Tastenkürzel zum Umschalten einstellen
+Comment[fr]=Configurer les dispositions du clavier et le raccourci pour en changer
+Comment[es]=Configurar las distribuciones del teclado y el atajo para cambiarlas
+Comment[zh]=设置键盘布局及切换布局的快捷键
+Keywords=keyboard;layout;xkb;language;
+Keywords[ru]=клавиатура;раскладка;язык;xkb;
 Exec=wl-kbd-config
 Terminal=false
 Categories=Settings;Utility;

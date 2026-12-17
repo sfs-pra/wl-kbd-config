@@ -2,23 +2,25 @@
 
 `wl-kbd-config` is a GTK3 configuration tool for keyboard layouts and layout switching in Wayland sessions.
 
-It started as a `labwc` helper, but now supports multiple Wayland window managers:
+It saves the settings once and hands them to a small per-WM script, so any
+window manager can be supported, also by the user without rebuilding anything.
+Scripts are shipped for:
 
 - labwc
 - sway
+- hyprland (`hyprland.conf`; the Lua config is not handled)
+- niri (25.11+, uses `include`)
 - wayfire
 - river
-- hyprland
 
 ## What it does
 
 - edit the configured layout list
 - reorder layouts
-- choose a predefined switching shortcut
-- set a custom XKB option
+- choose a predefined switching shortcut, keeping other XKB options
+  (`compose:ralt`, `ctrl:nocaps`, ...)
+- set a custom XKB option list
 - preview the resulting `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_OPTIONS`
-- apply settings to `labwc` directly through `~/.config/labwc/environment`
-- apply settings to supported WM config files with automatic backup creation
 
 ## Screenshots
 
@@ -30,34 +32,55 @@ Switching and preview section:
 
 ![Switching and preview](snapshot/key.png)
 
-## Current behavior
+## Buttons
 
-- The top subtitle shows the detected WM.
-- The main window is simplified to the editable sections only.
-- Preview lines are selectable, so you can copy the generated values.
-- `Cancel` restores the state captured when the window was opened.
-- `Apply` keeps the window open.
-- `Close` closes the window.
+- `Apply` saves the settings, applies them to the window manager and keeps the
+  window open.
+- `Cancel` closes the window; changes not applied are dropped.
 
-## Backup and migration
+## How settings reach the window manager
 
-Before modifying a supported WM configuration, `wl-kbd-config` creates a backup in:
+`Apply` writes `~/.config/wl-kbd/keyboard.env`:
 
 ```text
-~/.config/wl-kbd-config/backups/
+XKB_DEFAULT_LAYOUT=us,ru
+XKB_DEFAULT_OPTIONS=grp:alt_shift_toggle
 ```
 
-If an older `labwc-kbd` backup directory exists, the application migrates it to the new location when possible.
+and runs `wl-kbd-apply`. It detects the running WM and starts its handler,
+looked up first in `~/.config/wl-kbd/apply.d/WM`, then in
+`/usr/lib/wl-kbd-config/apply.d/WM`. The shipped handlers save the settings
+into the WM config and apply them right away where the WM allows it:
 
-For managed config blocks, the writer now emits:
+| WM | Saved to | Applied now |
+|---|---|---|
+| labwc | `~/.config/labwc/environment` | `labwc -r` |
+| sway | block at the end of `~/.config/sway/config` | `swaymsg` |
+| hyprland | block at the end of `~/.config/hypr/hyprland.conf` | `hyprctl keyword` |
+| niri | `~/.config/niri/wl-kbd.kdl`, included at the end of `config.kdl` | niri reloads it itself |
+| wayfire | `[input]` of `~/.config/wayfire.ini` | if config auto-reload is on |
+| river | line at the end of `~/.config/river/init` | `riverctl` |
 
-```text
-# BEGIN wl-kbd-config
-...
-# END wl-kbd-config
+Blocks in WM configs are marked `BEGIN wl-kbd-config` / `END wl-kbd-config`
+and replaced on the next apply. Before the first change of a WM config its
+original is kept as `FILE.wl-kbd-config.bak`.
+
+### Your own WM or your own way
+
+Put an executable named after the WM (as printed by `wl-kbd-apply --detect`)
+into `~/.config/wl-kbd/apply.d/`. It gets `XKB_DEFAULT_LAYOUT` and
+`XKB_DEFAULT_OPTIONS` in the environment; its stdout is shown as the result,
+a non-zero exit status and stderr as an error. A file with the name of a
+shipped handler replaces it. Shell handlers can reuse the helpers of the
+shipped ones: `. "$WL_KBD_APPLY_LIB"`. Example:
+
+```sh
+#!/bin/sh
+# ~/.config/wl-kbd/apply.d/mywm
+mywmctl set-keyboard "$XKB_DEFAULT_LAYOUT" "$XKB_DEFAULT_OPTIONS" && echo "mywm: applied"
 ```
 
-Old `labwc-kbd` managed blocks are removed automatically during rewrite.
+`wl-kbd-apply` also works from a terminal: `wl-kbd-apply [WM]`.
 
 ## Build
 
@@ -86,9 +109,8 @@ Or package it with Arch `makepkg` using the provided `PKGBUILD`.
 - `wl-kbd-assets` for flag icons and keyboard layout catalog
 - `gtk3`
 - `libxkbcommon`
+- the WM's own tools for live apply (`swaymsg`, `hyprctl`, `riverctl`)
 
 ## Notes
 
-- For `labwc`, the tool edits `~/.config/labwc/environment`.
-- For other supported WMs, it can patch their config files directly after confirmation.
 - The project gettext domain is `wl-kbd-config`.

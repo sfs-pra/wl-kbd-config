@@ -1,0 +1,24 @@
+#!/bin/sh
+# niri (25.11+ for "include"): settings in wl-kbd.kdl, included at the end of config.kdl.
+# niri watches both files and reloads them itself.
+. "$WL_KBD_APPLY_LIB" || exit 1
+d=${XDG_CONFIG_HOME:-$HOME/.config}/niri
+f=$d/config.kdl
+if [ ! -e "$f" ]; then
+    echo "niri: $f not found (start niri once to create it)" >&2
+    exit 1
+fi
+cat > "$d/wl-kbd.kdl" <<END || exit 1
+// Written by wl-kbd-config, included from config.kdl
+input {
+    keyboard {
+        xkb {
+            layout "$XKB_DEFAULT_LAYOUT"
+            options "$XKB_DEFAULT_OPTIONS"
+        }
+    }
+}
+END
+wlkbd_backup "$f"
+echo 'include "wl-kbd.kdl"' | wlkbd_replace_block "$f" "//" || exit 1
+echo "niri: saved to $d/wl-kbd.kdl, niri reloads it itself"

@@ -12,14 +12,13 @@ public class SettingsWindow : Gtk.ApplicationWindow {
     private Gtk.Button remove_button;
     private Gtk.Button up_button;
     private Gtk.Button down_button;
-    private Gtk.Button apply_wm_button;
     private Gtk.Label status_label;
-    private SettingsStateSnapshot? initial_snapshot;
 
     private string env_file_path;
     private string flag_dir_path;
     private string layouts_config_path;
-    private WMDetector.WaylandWM detected_wm;
+    /* Options as loaded: the shortcut combo replaces only their grp: part */
+    private string loaded_options = "";
 
     private Gtk.Button create_icon_button (string icon_name, string label_text) {
         var button = new Gtk.Button ();
@@ -76,7 +75,6 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         env_file_path = build_environment_path ();
         flag_dir_path = FlagUtils.build_flag_dir_path ();
         layouts_config_path = FlagUtils.build_layouts_config_path ();
-        detected_wm = WMDetector.detect ();
 
         var root = new Gtk.Box (Gtk.Orientation.VERTICAL, 8);
         root.margin_top = 12;
@@ -85,8 +83,12 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         root.margin_end = 12;
         add (root);
 
-        string wm_name = WMDetector.get_name (detected_wm);
-        var subtitle = new Gtk.Label (_("Configure layouts and switching for %s").printf (wm_name));
+        string wm_name;
+        string detect_err;
+        if (!run_apply_tool ({ "wl-kbd-apply", "--detect" }, out wm_name, out detect_err)) {
+            wm_name = "unknown";
+        }
+        var subtitle = new Gtk.Label (_("Configure layouts and switching for %s").printf (wm_name.strip ()));
         subtitle.halign = Gtk.Align.START;
         root.pack_start (subtitle, false, false, 0);
 
@@ -103,28 +105,14 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         action_bar.spacing = 6;
 
         var cancel_btn = create_icon_button ("window-close", _("Cancel"));
-        cancel_btn.set_tooltip_text (_("Restore values from window open"));
-        cancel_btn.clicked.connect (() => { restore_initial_state (); });
+        cancel_btn.set_tooltip_text (_("Close without applying changes"));
+        cancel_btn.clicked.connect (() => { this.close (); });
         action_bar.add (cancel_btn);
 
         var apply_btn = create_icon_button ("document-save", _("Apply"));
-        apply_btn.set_tooltip_text (_("Apply keyboard settings to WM config"));
+        apply_btn.set_tooltip_text (_("Save keyboard settings and apply them to the window manager"));
         apply_btn.clicked.connect (() => { apply_changes (); });
         action_bar.add (apply_btn);
-
-        var close_btn = create_icon_button ("window-close", _("Close"));
-        close_btn.set_tooltip_text (_("Close this window"));
-        close_btn.clicked.connect (() => { this.close (); });
-        action_bar.add (close_btn);
-
-        if (detected_wm != WMDetector.WaylandWM.UNKNOWN && detected_wm != WMDetector.WaylandWM.LABWC) {
-            apply_wm_button = create_icon_button ("document-save", _("Apply to WM"));
-            apply_wm_button.set_tooltip_text (_("Apply current XKB settings to the detected window manager"));
-            apply_wm_button.clicked.connect (() => {
-                apply_to_wm ();
-            });
-            action_bar.add (apply_wm_button);
-        }
 
         var bottom_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
         bottom_box.pack_start (status_label, false, false, 0);
@@ -132,7 +120,6 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         root.pack_end (bottom_box, false, false, 0);
 
         load_environment ();
-        initial_snapshot = capture_current_state ();
         update_preview ();
         update_layout_buttons ();
         update_custom_option_state ();
@@ -141,23 +128,22 @@ public class SettingsWindow : Gtk.ApplicationWindow {
 
     private void clear_status () {
         status_label.label = " ";
+        status_label.tooltip_text = null;
     }
 
-    private SettingsStateSnapshot capture_current_state () {
-        return new SettingsStateSnapshot (collect_layouts_csv (), get_effective_option ());
-    }
-
-    private void restore_initial_state () {
-        if (initial_snapshot == null) {
-            return;
+    /* Runs wl-kbd-apply; true when it exits with status 0. */
+    private bool run_apply_tool (string[] argv, out string std_out, out string std_err) {
+        int wait_status = -1;
+        std_out = "";
+        std_err = "";
+        try {
+            Process.spawn_sync (null, argv, null, SpawnFlags.SEARCH_PATH, null,
+                                out std_out, out std_err, out wait_status);
+        } catch (SpawnError e) {
+            std_err = e.message;
+            return false;
         }
-
-        populate_layout_store (initial_snapshot.layouts_csv);
-        apply_option_to_controls (initial_snapshot.option);
-        update_custom_option_state ();
-        update_preview ();
-        update_layout_buttons ();
-        clear_status ();
+        return wait_status == 0;
     }
 
     private Gtk.Widget build_layouts_frame () {
@@ -320,7 +306,7 @@ public class SettingsWindow : Gtk.ApplicationWindow {
             config_home = Path.build_filename (Environment.get_home_dir (), ".config");
         }
 
-        return Path.build_filename (config_home, "labwc", "environment");
+        return Path.build_filename (config_home, "wl-kbd", "keyboard.env");
     }
 
     private static Gdk.Pixbuf? load_flag_pixbuf(string flag_dir_path,
@@ -337,20 +323,6 @@ public class SettingsWindow : Gtk.ApplicationWindow {
             }
         }
         return null;
-    }
-
-    private void ensure_environment_file () {
-        string labwc_dir = Path.get_dirname (env_file_path);
-        DirUtils.create_with_parents (labwc_dir, 0755);
-
-        if (!FileUtils.test (env_file_path, FileTest.EXISTS)) {
-            string defaults = "XKB_DEFAULT_LAYOUT=us,ru\nXKB_DEFAULT_OPTIONS=grp:alt_shift_toggle\n";
-            try {
-                FileUtils.set_contents (env_file_path, defaults);
-            } catch (Error e) {
-                show_error_dialog (_("Failed to initialize environment file"), e.message);
-            }
-        }
     }
 
     private string read_env_key (string key) {
@@ -373,21 +345,27 @@ public class SettingsWindow : Gtk.ApplicationWindow {
     }
 
     private void load_environment () {
-        ensure_environment_file ();
-
+        /* keyboard.env first, then what the session runs with (e.g. labwc's
+         * environment before wl-kbd-config was ever applied), then defaults */
         string layouts = read_env_key ("XKB_DEFAULT_LAYOUT");
+        if (layouts == "") {
+            layouts = Environment.get_variable ("XKB_DEFAULT_LAYOUT") ?? "";
+        }
         if (layouts == "") {
             layouts = "us,ru";
         }
 
         string option = read_env_key ("XKB_DEFAULT_OPTIONS");
         if (option == "") {
+            option = Environment.get_variable ("XKB_DEFAULT_OPTIONS") ?? "";
+        }
+        if (option == "") {
             option = "grp:alt_shift_toggle";
         }
 
+        loaded_options = option;
         populate_layout_store (layouts);
         apply_option_to_controls (option);
-
     }
 
     private void populate_layout_store (string layouts_csv) {
@@ -409,50 +387,6 @@ public class SettingsWindow : Gtk.ApplicationWindow {
             if (layout_store.iter_nth_child (out first, null, 0)) {
                 layout_view.get_selection ().select_iter (first);
             }
-        }
-    }
-
-    private string shortcut_label_from_option (string option) {
-        // unused after T7 fix
-        switch (option) {
-        case "grp:alt_shift_toggle":
-            return _("Alt+Shift");
-        case "grp:shift_caps_toggle":
-            return _("Shift+Caps Lock");
-        case "grp:ctrl_shift_toggle":
-            return _("Ctrl+Shift");
-        case "grp:caps_toggle":
-            return _("Caps Lock");
-        case "grp:win_space_toggle":
-            return _("Win+Space");
-        case "grp:menu_toggle":
-            return _("Menu");
-        case "grp:ralt_toggle":
-            return _("Right Alt");
-        default:
-            return _("User-defined");
-        }
-    }
-
-    private string option_from_shortcut_label (string shortcut_label) {
-        // unused after T7 fix
-        switch (shortcut_label) {
-        case "Alt+Shift":
-            return "grp:alt_shift_toggle";
-        case "Shift+Caps Lock":
-            return "grp:shift_caps_toggle";
-        case "Ctrl+Shift":
-            return "grp:ctrl_shift_toggle";
-        case "Caps Lock":
-            return "grp:caps_toggle";
-        case "Win+Space":
-            return "grp:win_space_toggle";
-        case "Menu":
-            return "grp:menu_toggle";
-        case "Right Alt":
-            return "grp:ralt_toggle";
-        default:
-            return "";
         }
     }
 
@@ -524,7 +458,8 @@ public class SettingsWindow : Gtk.ApplicationWindow {
     private string get_effective_option () {
         string selected = shortcut_combo.active_id ?? "grp:alt_shift_toggle";
         if (selected != "") {
-            return selected;
+            /* Keep the other options (compose:ralt, ctrl:nocaps, ...) */
+            return merge_grp_option (loaded_options, selected);
         }
 
         string custom = custom_option_entry.text.strip ();
@@ -532,7 +467,8 @@ public class SettingsWindow : Gtk.ApplicationWindow {
             return "";
         }
 
-        if (custom.has_prefix ("grp:")) {
+        /* A full option list stays as typed; a bare name is a grp: option */
+        if (custom.contains (":")) {
             return custom;
         }
 
@@ -1002,7 +938,14 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         bool wrote_option = false;
         var out_text = new StringBuilder ();
 
-        foreach (string line in content.split ("\n")) {
+        string[] lines = content.split ("\n");
+        int n = lines.length;
+        if (n > 0 && lines[n - 1] == "") {
+            n--;  /* the final newline, not an empty line */
+        }
+
+        for (int i = 0; i < n; i++) {
+            string line = lines[i];
             if (line.has_prefix ("XKB_DEFAULT_LAYOUT=")) {
                 out_text.append ("XKB_DEFAULT_LAYOUT=" + layouts_csv + "\n");
                 wrote_layout = true;
@@ -1015,13 +958,7 @@ public class SettingsWindow : Gtk.ApplicationWindow {
                 continue;
             }
 
-            if (line.has_prefix ("XKB_DEFAULT_MODEL=")) {
-                continue;
-            }
-
-            if (line != "") {
-                out_text.append (line + "\n");
-            }
+            out_text.append (line + "\n");
         }
 
         if (!wrote_layout) {
@@ -1033,6 +970,7 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         }
 
         try {
+            DirUtils.create_with_parents (Path.get_dirname (env_file_path), 0755);
             FileUtils.set_contents (env_file_path, out_text.str);
         } catch (Error e) {
             error_message = e.message;
@@ -1043,149 +981,44 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         return true;
     }
 
-    private bool reload_labwc (out string error_message) {
-        string? labwc_path = Environment.find_program_in_path ("labwc");
-        if (labwc_path == null || labwc_path == "") {
-            error_message = "'labwc' is not available in PATH.";
-            return false;
-        }
-
-        int status = 1;
-        string std_out;
-        string std_err;
-
-        try {
-            Process.spawn_command_line_sync ("labwc -r", out std_out, out std_err, out status);
-        } catch (SpawnError e) {
-            error_message = e.message;
-            return false;
-        }
-
-        if (status != 0) {
-            error_message = std_err != "" ? std_err : _("labwc reload failed");
-            return false;
-        }
-
-        error_message = "";
-        return true;
+    private void show_status_error (string title, string details) {
+        show_error_dialog (title, details);
+        status_label.show ();
+        status_label.set_markup ("<span foreground='red'>✗ " + Markup.escape_text (title) + "</span>");
+        status_label.tooltip_text = details;
     }
 
     private void apply_changes () {
         string validation_error;
         if (!validate_form (out validation_error)) {
-            show_error_dialog (_("Cannot apply settings"), validation_error);
-            status_label.show ();
-            status_label.set_markup ("<span foreground='red'>✗ " + validation_error + "</span>");
+            show_status_error (_("Cannot apply settings"), validation_error);
             return;
         }
 
-        string layouts_csv = collect_layouts_csv ();
         string option = get_effective_option ();
-
         string save_error;
-        if (!write_environment (layouts_csv, option, out save_error)) {
-            show_error_dialog (_("Failed to save environment"), save_error);
-            status_label.show ();
-            status_label.set_markup ("<span foreground='red'>✗ " + save_error + "</span>");
+        if (!write_environment (collect_layouts_csv (), option, out save_error)) {
+            show_status_error (_("Failed to save settings"), save_error);
             return;
         }
 
-        string reload_error;
-        if (!reload_labwc (out reload_error)) {
-            show_error_dialog (
-                _("Settings saved"),
-                _("Configuration was written, but reload failed: ") + reload_error
-            );
-            status_label.show ();
-            status_label.set_markup ("<span foreground='red'>✗ " + reload_error + "</span>");
+        string apply_out;
+        string apply_err;
+        if (!run_apply_tool ({ "wl-kbd-apply" }, out apply_out, out apply_err)) {
+            show_status_error (_("Settings saved, but not applied to the window manager"),
+                               apply_err.strip ());
             return;
         }
 
+        loaded_options = option;
         status_label.show ();
         status_label.set_markup ("<span foreground='green'>✓ " +
-            _("Changes applied. labwc was reloaded.") + "</span>");
+            Markup.escape_text (_("Settings applied")) + "</span>");
+        status_label.tooltip_text = apply_out.strip ();
         GLib.Timeout.add (5000, () => {
             clear_status ();
             return Source.REMOVE;
         });
-    }
-
-    private void apply_to_wm () {
-        if (detected_wm == WMDetector.WaylandWM.UNKNOWN || detected_wm == WMDetector.WaylandWM.LABWC) {
-            return;
-        }
-
-        string validation_error;
-        if (!validate_form (out validation_error)) {
-            show_error_dialog (_("Cannot apply to WM"), validation_error);
-            status_label.show ();
-            status_label.set_markup ("<span foreground='red'>✗ " + validation_error + "</span>");
-            return;
-        }
-
-        var confirm_dialog = new Gtk.MessageDialog (
-            this,
-            Gtk.DialogFlags.MODAL,
-            Gtk.MessageType.QUESTION,
-            Gtk.ButtonsType.YES_NO,
-            _("Apply XKB configuration to %s?"),
-            WMDetector.get_name (detected_wm)
-        );
-        confirm_dialog.secondary_text = _(
-            "This will modify your %s configuration file.\n" +
-            "A backup will be created automatically before applying.\n\n" +
-            "Do you want to continue?"
-        ).printf (WMDetector.get_name (detected_wm));
-
-        int response = confirm_dialog.run ();
-        confirm_dialog.destroy ();
-
-        if (response != Gtk.ResponseType.YES) {
-            return;
-        }
-
-        string layouts_csv = collect_layouts_csv ();
-        string option = get_effective_option ();
-
-        WMConfigModifier.XKBConfig? current_config = null;
-        try {
-            current_config = WMConfigModifier.read_from_wm (detected_wm);
-        } catch (Error e) {
-            current_config = null;
-        }
-
-        var xkb_config = new WMConfigModifier.XKBConfig ();
-        xkb_config.layout = layouts_csv;
-        string current_opts = (current_config != null) ? current_config.options : "";
-        xkb_config.options = merge_grp_option (current_opts, option);
-
-        try {
-            string config_path = WMDetector.get_config_path (detected_wm);
-            WMConfigBackup.create_backup (config_path, WMDetector.get_name (detected_wm));
-
-            if (!WMConfigModifier.apply_to_wm (detected_wm, xkb_config)) {
-                show_error_dialog (
-                    _("Failed to apply to WM"),
-                    _("Could not modify %s configuration.").printf (WMDetector.get_name (detected_wm))
-                );
-                status_label.set_markup ("<span foreground='red'>✗ " +
-                    _("Could not modify %s configuration.").printf (WMDetector.get_name (detected_wm)) +
-                    "</span>");
-                return;
-            }
-
-            status_label.show ();
-        status_label.set_markup ("<span foreground='green'>✓ " +
-                _("Changes saved. Restart your WM to see the result.") + "</span>");
-            GLib.Timeout.add (5000, () => {
-                clear_status ();
-                return Source.REMOVE;
-            });
-        } catch (Error e) {
-            show_error_dialog (_("Error applying to WM"), e.message);
-            status_label.show ();
-            status_label.set_markup ("<span foreground='red'>✗ " + e.message + "</span>");
-        }
     }
 
     private void show_error_dialog (string title, string details) {

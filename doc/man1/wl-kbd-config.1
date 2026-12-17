@@ -1,52 +1,74 @@
-.TH WL-KBD-CONFIG 1 "April 2026" "wl-kbd-config 0.2"
+.TH WL-KBD-CONFIG 1 "December 2026" "wl-kbd-config 0.2"
 .SH NAME
-wl-kbd-config \- Keyboard layout configuration utility for Wayland window managers
+wl-kbd-config, wl-kbd-apply \- keyboard layout settings for Wayland window managers
 .SH SYNOPSIS
 .B wl-kbd-config
+.br
+.B wl-kbd-apply
+.RI [ WM " | " \-\-detect ]
 .SH DESCRIPTION
-wl-kbd-config is a keyboard layout configuration utility for Wayland window managers. It provides a graphical interface for configuring X keyboard layouts, models, and options.
-
-The application can detect and apply XKB configuration to:
-.BR labwc ,
-.BR Sway ,
-.BR Wayfire ,
-.BR River ,
+.B wl-kbd-config
+is a graphical tool to set keyboard layouts and the layout switch shortcut.
+.B Apply
+saves them to
+.I ~/.config/wl-kbd/keyboard.env
+and runs
+.BR wl-kbd-apply .
+.B Cancel
+closes the window without applying.
+.PP
+.B wl-kbd-apply
+reads
+.IR keyboard.env ,
+detects the running window manager (or takes
+.I WM
+from the command line) and runs its handler script, which saves the settings
+into the WM configuration and applies them right away where the WM allows it.
+.B \-\-detect
+prints the detected WM name.
+.SH HANDLERS
+A handler is an executable named after the WM, looked up in this order:
+.PP
+.RS
+.I ~/.config/wl-kbd/apply.d/WM
+.br
+.I /usr/lib/wl-kbd-config/apply.d/WM
+.RE
+.PP
+It gets
+.B XKB_DEFAULT_LAYOUT
 and
-.BR Hyprland .
-.SH OPTIONS
-None. Launch the application to open the settings window.
-.SH WINDOW MANAGERS
-The application detects the current Wayland session and can apply keyboard layout configuration to:
-.TP
-.B labwc
-Config file: ~/.config/labwc/autostart
-.TP
-.B Sway
-Config file: ~/.config/sway/config
-.TP
-.B Wayfire
-Config file: ~/.config/wayfire.ini
-.TP
-.B River
-Config file: ~/.config/river/init
-.TP
-.B Hyprland
-Config file: ~/.config/hypr/hyprland.conf
-.SH BACKUP
-Before modifying any WM configuration, the application creates a backup in:
-.I ~/.config/wl-kbd-config/backups/
+.B XKB_DEFAULT_OPTIONS
+in the environment. Its standard output is shown as the result; a non-zero
+exit status and standard error are shown as an error. A user handler with the
+name of a shipped one replaces it. Shell handlers may source the helpers in
+.B $WL_KBD_APPLY_LIB
+used by the shipped ones.
+.PP
+Shipped handlers: labwc, sway, hyprland, niri (25.11 or newer), wayfire, river.
+They mark the managed part of a WM config with
+.B BEGIN wl-kbd-config
+and
+.B END wl-kbd-config
+lines and keep the original file as
+.I FILE.wl-kbd-config.bak
+before their first change.
+.SH EXIT STATUS
+.B wl-kbd-apply
+exits with the status of the handler, 2 when no handler exists for the WM and
+1 on other errors.
 .SH FILES
-.I ~/.config/labwc/environment
-.RS
-labwc XKB configuration file.
-.RE
-.I ~/.config/wl-kbd-config/backups/
-.RS
-Directory for configuration backups.
-.RE
+.TP
+.I ~/.config/wl-kbd/keyboard.env
+Saved layouts and options.
+.TP
+.I ~/.config/wl-kbd/apply.d/
+User handlers.
+.TP
+.I /usr/lib/wl-kbd-config/apply.d/
+Shipped handlers.
 .SH SEE ALSO
 .BR wl-kbd (1),
 .BR labwc (1),
-.BR setxkbmap (1)
-.SH AUTHOR
-wl-kbd-config is part of the Wayland keyboard layout tooling workspace.
+.BR sway-input (5),
+.BR xkeyboard-config (7)
