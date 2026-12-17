@@ -5,7 +5,7 @@ wl-kbd-config, wl-kbd-apply \- keyboard layout settings for Wayland window manag
 .B wl-kbd-config
 .br
 .B wl-kbd-apply
-.RI [ WM " | " \-\-detect ]
+[\fIWM\fR | \fB\-\-detect\fR | \fB\-\-check\fR \fILAYOUT\fR [\fIOPTIONS\fR]]
 .SH DESCRIPTION
 .B wl-kbd-config
 is a graphical tool to set keyboard layouts and the layout switch shortcut.
@@ -14,6 +14,9 @@ saves them to
 .I ~/.config/wl-kbd/keyboard.env
 and runs
 .BR wl-kbd-apply .
+.B Apply
+is active only when something changed; layouts and options are checked
+first. Errors are shown in a bar above the buttons.
 .B Cancel
 closes the window without applying.
 .PP
@@ -26,6 +29,10 @@ from the command line) and runs its handler script, which saves the settings
 into the WM configuration and applies them right away where the WM allows it.
 .B \-\-detect
 prints the detected WM name.
+.B \-\-check
+only validates LAYOUT and OPTIONS by compiling the keymap with
+.BR xkbcli ;
+the same check runs before every apply.
 .SH HANDLERS
 A handler is an executable named after the WM, looked up in this order:
 .PP

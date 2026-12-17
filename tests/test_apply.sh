@@ -42,6 +42,20 @@ reset 'us;reboot' grp:alt_shift_toggle
 check "bad characters rejected" '! "$apply" labwc 2>/dev/null'
 reset 'us(intl),ru' grp:alt_shift_toggle
 check "variant syntax accepted" '"$apply" labwc >/dev/null'
+check "--check: valid values" '"$apply" --check us,ru grp:alt_shift_toggle,compose:ralt 2>/dev/null'
+check "--check: empty options are fine" '"$apply" --check us "" 2>/dev/null'
+check "--check: bad characters" '! "$apply" --check "us;x" "" 2>/dev/null'
+if command -v xkbcli >/dev/null 2>&1; then
+    check "--check: unknown layout" '! "$apply" --check us,xx "" 2>/dev/null'
+    check "--check: unknown variant" '! "$apply" --check "us(bogus)" "" 2>/dev/null'
+    check "--check: unknown option" '! "$apply" --check us grp:no_such_toggle 2>/dev/null'
+    check "--check: says what is wrong" '"$apply" --check us,xx "" 2>&1 | grep -q "symbols/xx"'
+    reset us,xx grp:alt_shift_toggle
+    mkdir -p "$C/labwc"; echo "XKB_DEFAULT_LAYOUT=us,ru" > "$C/labwc/environment"
+    check "unknown layout is not applied" '! "$apply" labwc 2>/dev/null && grep -q "^XKB_DEFAULT_LAYOUT=us,ru$" "$C/labwc/environment"'
+else
+    echo "skip - xkbcli not installed, keymap checks not run"
+fi
 reset us,ru grp:alt_shift_toggle
 mkdir -p "$C/wl-kbd/apply.d"
 printf '#!/bin/sh\necho "user $XKB_DEFAULT_LAYOUT"\n' > "$C/wl-kbd/apply.d/labwc"

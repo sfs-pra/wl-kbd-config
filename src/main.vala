@@ -3,7 +3,7 @@ using Gtk;
 public class WlKbdConfigApp : Gtk.Application {
     public WlKbdConfigApp () {
         Object (
-            application_id: "org.example.wlkbdconfig",
+            application_id: "io.github.sfs_pra.wl_kbd_config",
             flags: ApplicationFlags.FLAGS_NONE
         );
     }

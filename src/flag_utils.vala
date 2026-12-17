@@ -1,90 +1,16 @@
 using GLib;
 
 public class FlagUtils : Object {
-    private const string SHARED_LAYOUTS_CFG = "/usr/share/wl-kbd-assets/xkeyboardconfig/layouts.cfg";
-    private const string SHARED_FLAGS_PNG_DIR = "/usr/share/wl-kbd-assets/flags-png";
-    private const string SHARED_FLAGS_SVG_DIR = "/usr/share/wl-kbd-assets/flags";
-    private const string CONFIG_LAYOUTS_CFG = "/usr/share/wl-kbd-config/xkeyboardconfig/layouts.cfg";
-    private const string CONFIG_FLAGS_PNG_DIR = "/usr/share/wl-kbd-config/flags-png";
-    private const string CONFIG_FLAGS_SVG_DIR = "/usr/share/wl-kbd-config/flags";
-    private const string LEGACY_FLAGS_SVG_DIR = "/usr/share/labwc-keyboard-indicator/flags";
-
-    private static string find_existing_path (string[] candidates, FileTest test) {
-        foreach (string candidate in candidates) {
-            if (candidate != "" && FileUtils.test (candidate, test)) {
-                return candidate;
-            }
-        }
-
-        return "";
-    }
-
-    private static string resolve_source_path (string relative_path, FileTest test) {
-        string cwd = Environment.get_current_dir ();
-        string[] candidates = {
-            Path.build_filename (cwd, "data", relative_path),
-            Path.build_filename (cwd, "..", "data", relative_path)
-        };
-
-        return find_existing_path (candidates, test);
-    }
+    /* Both come from wl-kbd-assets */
+    private const string LAYOUTS_CFG = "/usr/share/wl-kbd-assets/xkeyboardconfig/layouts.cfg";
+    private const string FLAGS_DIR = "/usr/share/wl-kbd-assets/flags";
 
     public static string build_layouts_config_path () {
-        string installed = SHARED_LAYOUTS_CFG;
-        string resolved = find_existing_path ({
-            SHARED_LAYOUTS_CFG,
-            CONFIG_LAYOUTS_CFG,
-            installed,
-            resolve_source_path (Path.build_filename ("xkeyboardconfig", "layouts.cfg"), FileTest.EXISTS)
-        }, FileTest.EXISTS);
-        if (resolved != "") {
-            return resolved;
-        }
-
-        return installed;
+        return LAYOUTS_CFG;
     }
 
     public static string build_flag_dir_path () {
-        string installed_png = SHARED_FLAGS_PNG_DIR;
-        string resolved_png = find_existing_path ({
-            SHARED_FLAGS_PNG_DIR,
-            CONFIG_FLAGS_PNG_DIR,
-            installed_png,
-            resolve_source_path ("flags-png", FileTest.IS_DIR)
-        }, FileTest.IS_DIR);
-        if (resolved_png != "") {
-            return resolved_png;
-        }
-
-        string installed_svg = SHARED_FLAGS_SVG_DIR;
-        string legacy_installed_svg = LEGACY_FLAGS_SVG_DIR;
-        string resolved_svg = find_existing_path ({
-            SHARED_FLAGS_SVG_DIR,
-            CONFIG_FLAGS_SVG_DIR,
-            installed_svg,
-            legacy_installed_svg,
-            resolve_source_path ("flags", FileTest.IS_DIR)
-        }, FileTest.IS_DIR);
-        if (resolved_svg != "") {
-            return resolved_svg;
-        }
-
-        return installed_svg;
-    }
-
-    public static string build_svg_flag_dir_path () {
-        string installed = SHARED_FLAGS_SVG_DIR;
-        string resolved = find_existing_path ({
-            SHARED_FLAGS_SVG_DIR,
-            CONFIG_FLAGS_SVG_DIR,
-            LEGACY_FLAGS_SVG_DIR,
-            resolve_source_path ("flags", FileTest.IS_DIR)
-        }, FileTest.IS_DIR);
-        if (resolved != "") {
-            return resolved;
-        }
-
-        return installed;
+        return FLAGS_DIR;
     }
 
     public static string get_layout_base_code (string code) {
@@ -141,9 +67,9 @@ public class FlagUtils : Object {
             return "cz";
         case "danish":
             return "dk";
+        /* "ee": et.svg (flag-icons) is Ethiopia, Estonia has no flag in wl-kbd-assets */
         case "estonian":
-        case "ee":
-            return "et";
+            return "ee";
         case "persian":
             return "ir";
         case "greek":
@@ -216,32 +142,5 @@ public class FlagUtils : Object {
         }
 
         return result;
-    }
-
-    public static bool has_flag_asset (string layout_code) {
-        if (layout_code == "") {
-            return false;
-        }
-
-        string icon_code = sanitize_icon_token (layout_code.down ());
-        string[] flag_dirs = { build_flag_dir_path (), build_svg_flag_dir_path () };
-
-        foreach (string dir in flag_dirs) {
-            if (dir == "") {
-                continue;
-            }
-
-            string png_path = Path.build_filename (dir, icon_code + ".png");
-            if (FileUtils.test (png_path, FileTest.EXISTS)) {
-                return true;
-            }
-
-            string svg_path = Path.build_filename (dir, icon_code + ".svg");
-            if (FileUtils.test (svg_path, FileTest.EXISTS)) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

@@ -12,13 +12,19 @@ public class SettingsWindow : Gtk.ApplicationWindow {
     private Gtk.Button remove_button;
     private Gtk.Button up_button;
     private Gtk.Button down_button;
-    private Gtk.Label status_label;
+    private Gtk.Button apply_btn;
+    private Gtk.InfoBar error_bar;
+    private Gtk.Label error_title;
+    private Gtk.Label error_details;
 
     private string env_file_path;
     private string flag_dir_path;
     private string layouts_config_path;
     /* Options as loaded: the shortcut combo replaces only their grp: part */
     private string loaded_options = "";
+    /* Layouts and options as loaded or last applied: Apply is active only when they differ */
+    private string applied_state = "";
+    private bool applying = false;
 
     private Gtk.Button create_icon_button (string icon_name, string label_text) {
         var button = new Gtk.Button ();
@@ -95,11 +101,24 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         root.pack_start (build_layouts_frame (), false, false, 0);
         root.pack_start (build_switching_frame (), false, false, 0);
 
-        // ── Bottom area: status above right-aligned actions
-        status_label = new Gtk.Label (" ");
-        status_label.halign = Gtk.Align.END;
-        status_label.set_single_line_mode (true);
-        status_label.ellipsize = Pango.EllipsizeMode.END;
+        // ── Bottom area: error bar (hidden unless something failed) above the actions
+        error_bar = new Gtk.InfoBar ();
+        error_bar.message_type = Gtk.MessageType.ERROR;
+        error_bar.show_close_button = true;
+        error_bar.response.connect (() => { error_bar.hide (); });
+        error_title = new Gtk.Label (null);
+        error_title.xalign = 0;
+        error_details = new Gtk.Label (null);
+        error_details.xalign = 0;
+        error_details.wrap = true;
+        error_details.max_width_chars = 60;
+        error_details.selectable = true;
+        error_details.can_focus = false;  /* selectable by mouse, without a focus selection */
+        var error_text = new Gtk.Box (Gtk.Orientation.VERTICAL, 2);
+        error_text.pack_start (error_title, false, false, 0);
+        error_text.pack_start (error_details, false, false, 0);
+        error_bar.get_content_area ().add (error_text);
+
         var action_bar = new Gtk.ButtonBox (Gtk.Orientation.HORIZONTAL);
         action_bar.layout_style = Gtk.ButtonBoxStyle.END;
         action_bar.spacing = 6;
@@ -109,26 +128,41 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         cancel_btn.clicked.connect (() => { this.close (); });
         action_bar.add (cancel_btn);
 
-        var apply_btn = create_icon_button ("document-save", _("Apply"));
+        apply_btn = create_icon_button ("document-save", _("Apply"));
         apply_btn.set_tooltip_text (_("Save keyboard settings and apply them to the window manager"));
         apply_btn.clicked.connect (() => { apply_changes (); });
         action_bar.add (apply_btn);
 
         var bottom_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 4);
-        bottom_box.pack_start (status_label, false, false, 0);
+        bottom_box.pack_start (error_bar, false, false, 0);
         bottom_box.pack_start (action_bar, false, false, 0);
         root.pack_end (bottom_box, false, false, 0);
 
         load_environment ();
+        applied_state = current_state ();
         update_preview ();
         update_layout_buttons ();
         update_custom_option_state ();
         show_all ();
+        error_bar.hide ();
     }
 
-    private void clear_status () {
-        status_label.label = " ";
-        status_label.tooltip_text = null;
+    private void show_error (string title, string details) {
+        error_title.set_markup ("<b>" + Markup.escape_text (title) + "</b>");
+        error_details.label = details;
+        error_details.visible = details != "";
+        error_bar.show ();
+    }
+
+    private string current_state () {
+        return collect_layouts_csv () + "\n" + get_effective_option ();
+    }
+
+    private void update_apply_button () {
+        if (apply_btn == null) {
+            return;  /* a widget signal during construction */
+        }
+        apply_btn.sensitive = !applying && current_state () != applied_state;
     }
 
     /* Runs wl-kbd-apply; true when it exits with status 0. */
@@ -144,6 +178,24 @@ public class SettingsWindow : Gtk.ApplicationWindow {
             return false;
         }
         return wait_status == 0;
+    }
+
+    /* Same as run_apply_tool, without blocking the window while the WM reloads. */
+    private async bool run_apply_tool_async (string[] argv, out string std_out, out string std_err) {
+        std_out = "";
+        std_err = "";
+        try {
+            var proc = new Subprocess.newv (argv, SubprocessFlags.STDOUT_PIPE | SubprocessFlags.STDERR_PIPE);
+            string? out_buf;
+            string? err_buf;
+            yield proc.communicate_utf8_async (null, null, out out_buf, out err_buf);
+            std_out = out_buf ?? "";
+            std_err = err_buf ?? "";
+            return proc.get_successful ();
+        } catch (Error e) {
+            std_err = e.message;
+            return false;
+        }
     }
 
     private Gtk.Widget build_layouts_frame () {
@@ -322,7 +374,41 @@ public class SettingsWindow : Gtk.ApplicationWindow {
                 }
             }
         }
-        return null;
+        /* wl-kbd-assets has flags for some countries only: letters for the rest */
+        return letters_pixbuf (icon_code, size);
+    }
+
+    /* "KZ" on a dark plate, in the 4:3 shape of the flags; like wl-kbd's letter icon. */
+    private static Gdk.Pixbuf? letters_pixbuf (string icon_code, int size) {
+        var text = new StringBuilder ();
+        for (int i = 0; i < icon_code.length && text.len < 3; i++) {
+            if (icon_code[i].isalpha ()) {
+                text.append_c (icon_code[i].toupper ());
+            }
+        }
+        if (text.len == 0) {
+            text.append_c ('?');
+        }
+
+        int w = size;
+        int h = size * 3 / 4;
+        var surface = new Cairo.ImageSurface (Cairo.Format.ARGB32, w, h);
+        var cr = new Cairo.Context (surface);
+        cr.set_source_rgb (0.25, 0.25, 0.25);
+        cr.paint ();
+
+        Cairo.TextExtents ext;
+        cr.select_font_face ("Sans", Cairo.FontSlant.NORMAL, Cairo.FontWeight.BOLD);
+        cr.set_font_size (h * 0.6);
+        cr.text_extents (text.str, out ext);
+        if (ext.width > w - 4) {
+            cr.set_font_size (h * 0.6 * (w - 4) / ext.width);
+            cr.text_extents (text.str, out ext);
+        }
+        cr.set_source_rgb (1, 1, 1);
+        cr.move_to ((w - ext.width) / 2 - ext.x_bearing, (h - ext.height) / 2 - ext.y_bearing);
+        cr.show_text (text.str);
+        return Gdk.pixbuf_get_from_surface (surface, 0, 0, w, h);
     }
 
     private string read_env_key (string key) {
@@ -478,12 +564,13 @@ public class SettingsWindow : Gtk.ApplicationWindow {
     private void update_preview () {
         preview_layout_label.label = _("XKB_DEFAULT_LAYOUT=") + collect_layouts_csv ();
         preview_option_label.label = _("XKB_DEFAULT_OPTIONS=") + get_effective_option ();
+        update_apply_button ();
     }
 
     private void add_layout_dialog () {
         var catalog_store = build_layout_catalog_store ();
         if (catalog_store.iter_n_children (null) == 0) {
-            show_error_dialog (
+            show_error (
                 _("No layouts found"),
                 _("Unable to read bundled keyboard layouts catalog")
             );
@@ -981,44 +1068,45 @@ public class SettingsWindow : Gtk.ApplicationWindow {
         return true;
     }
 
-    private void show_status_error (string title, string details) {
-        show_error_dialog (title, details);
-        status_label.show ();
-        status_label.set_markup ("<span foreground='red'>✗ " + Markup.escape_text (title) + "</span>");
-        status_label.tooltip_text = details;
+    private void apply_changes () {
+        apply_changes_async.begin ();
     }
 
-    private void apply_changes () {
+    private async void apply_changes_async () {
         string validation_error;
         if (!validate_form (out validation_error)) {
-            show_status_error (_("Cannot apply settings"), validation_error);
+            show_error (_("Cannot apply settings"), validation_error);
             return;
         }
 
+        string layouts = collect_layouts_csv ();
         string option = get_effective_option ();
-        string save_error;
-        if (!write_environment (collect_layouts_csv (), option, out save_error)) {
-            show_status_error (_("Failed to save settings"), save_error);
-            return;
-        }
-
         string apply_out;
         string apply_err;
-        if (!run_apply_tool ({ "wl-kbd-apply" }, out apply_out, out apply_err)) {
-            show_status_error (_("Settings saved, but not applied to the window manager"),
-                               apply_err.strip ());
-            return;
+        applying = true;
+        update_apply_button ();
+
+        /* An unknown layout would make the WM fall back (labwc: to "us") */
+        bool ok = yield run_apply_tool_async ({ "wl-kbd-apply", "--check", layouts, option },
+                                              out apply_out, out apply_err);
+        string save_error;
+        if (!ok) {
+            show_error (_("Invalid layout or option"), apply_err.strip ());
+        } else if (!write_environment (layouts, option, out save_error)) {
+            show_error (_("Failed to save settings"), save_error);
+        } else {
+            ok = yield run_apply_tool_async ({ "wl-kbd-apply" }, out apply_out, out apply_err);
+            if (!ok) {
+                show_error (_("Settings saved, but not applied to the window manager"), apply_err.strip ());
+            } else {
+                error_bar.hide ();
+                loaded_options = option;
+                applied_state = layouts + "\n" + option;
+            }
         }
 
-        loaded_options = option;
-        status_label.show ();
-        status_label.set_markup ("<span foreground='green'>✓ " +
-            Markup.escape_text (_("Settings applied")) + "</span>");
-        status_label.tooltip_text = apply_out.strip ();
-        GLib.Timeout.add (5000, () => {
-            clear_status ();
-            return Source.REMOVE;
-        });
+        applying = false;
+        update_apply_button ();
     }
 
     private void show_error_dialog (string title, string details) {

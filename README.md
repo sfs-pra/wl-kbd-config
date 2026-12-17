@@ -34,9 +34,13 @@ Switching and preview section:
 
 ## Buttons
 
-- `Apply` saves the settings, applies them to the window manager and keeps the
-  window open.
+- `Apply` is active only when something changed. It checks the layouts and
+  options (an unknown layout would make the WM fall back, labwc to `us`),
+  saves them, applies them to the window manager and keeps the window open.
 - `Cancel` closes the window; changes not applied are dropped.
+- Errors are shown in a bar above the buttons; on success `Apply` just goes
+  inactive.
+- Layouts without a flag in `wl-kbd-assets` are shown with letters (`KZ`).
 
 ## How settings reach the window manager
 
@@ -80,7 +84,9 @@ shipped ones: `. "$WL_KBD_APPLY_LIB"`. Example:
 mywmctl set-keyboard "$XKB_DEFAULT_LAYOUT" "$XKB_DEFAULT_OPTIONS" && echo "mywm: applied"
 ```
 
-`wl-kbd-apply` also works from a terminal: `wl-kbd-apply [WM]`.
+`wl-kbd-apply` also works from a terminal: `wl-kbd-apply [WM]`;
+`wl-kbd-apply --check LAYOUT [OPTIONS]` only validates (needs `xkbcli` from
+`libxkbcommon`).
 
 ## Build
 
